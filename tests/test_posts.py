@@ -4,8 +4,10 @@ from httpx import AsyncClient
 from tests.conftest import auth_header, create_test_user, login_user
 
 
-@pytest.mark.anyio # decorator that allows async test functions
-async def test_get_posts_empty(client: AsyncClient): # pytest fixture injection - retrieves client implementation from conftest.py without any imports
+@pytest.mark.anyio  # decorator that allows async test functions
+async def test_get_posts_empty(
+    client: AsyncClient,
+):  # pytest fixture injection - retrieves client implementation from conftest.py without any imports
     response = await client.get("/api/posts")
 
     assert response.status_code == 200
@@ -15,13 +17,13 @@ async def test_get_posts_empty(client: AsyncClient): # pytest fixture injection 
     assert data["has_more"] is False
 
 
-@pytest.mark.anyio 
-async def test_get_post_not_found(client: AsyncClient): 
+@pytest.mark.anyio
+async def test_get_post_not_found(client: AsyncClient):
     response = await client.get("/api/posts/999")
 
     assert response.status_code == 404
-    assert response .json()["detail"] == "Post not found"
-    
+    assert response.json()["detail"] == "Post not found"
+
 
 ## Test Create Post Success
 @pytest.mark.anyio
@@ -109,8 +111,9 @@ async def test_update_post_wrong_user(client: AsyncClient):
     assert response.status_code == 403
     assert response.json()["detail"] == "Not authorised to update this post"
 
-
     ## Test Pagination
+
+
 @pytest.mark.anyio
 async def test_get_posts_with_pagination(client: AsyncClient):
     await create_test_user(client)

@@ -1,6 +1,6 @@
-from io import BytesIO # for file uploads
-from pathlib import Path # for reading test image
-from unittest.mock import AsyncMock, patch # for mocking email function
+from io import BytesIO  # for file uploads
+from pathlib import Path  # for reading test image
+from unittest.mock import AsyncMock, patch  # for mocking email function
 
 import pytest
 from httpx import AsyncClient
@@ -40,8 +40,9 @@ async def test_create_user_duplicate_email(client: AsyncClient):
     assert response.status_code == 400
     assert response.json()["detail"] == "Email already registered"
 
-
     ## Test Create User Success
+
+
 @pytest.mark.anyio
 async def test_create_user_success(client: AsyncClient):
     await create_test_user(client)
@@ -51,8 +52,8 @@ async def test_create_user_success(client: AsyncClient):
         json={
             "username": "successful_user",
             "email": "success@example.com",
-            "password": "RandomPassword"
-        }
+            "password": "RandomPassword",
+        },
     )
 
     assert response.status_code == 201
@@ -97,17 +98,19 @@ async def test_upload_profile_picture(client: AsyncClient, mocked_aws):
 async def test_forgot_password_sends_email(client: AsyncClient):
     await create_test_user(client)
 
-    with patch(
-        "routers.users.send_password_reset_email", # patch where the function/name is looked up(users.py) rather than where the function is defined(email_utils.py)
-        new_callable=AsyncMock,
-    ) as mock_send:
+    with (
+        patch(
+            "routers.users.send_password_reset_email",  # patch where the function/name is looked up(users.py) rather than where the function is defined(email_utils.py)
+            new_callable=AsyncMock,
+        ) as mock_send
+    ):
         response = await client.post(
             "/api/users/forgot-password",
             json={"email": "test@example.com"},
         )
 
         assert response.status_code == 202
-        mock_send.assert_awaited_once() # 
+        mock_send.assert_awaited_once()
         call_kwargs = mock_send.call_args.kwargs
         assert call_kwargs["to_email"] == "test@example.com"
         assert call_kwargs["username"] == "testuser"

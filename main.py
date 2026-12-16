@@ -1,29 +1,31 @@
-from fastapi import FastAPI, Request, HTTPException, status, Depends
-from fastapi.exceptions import RequestValidationError
-from fastapi.templating import Jinja2Templates
-from fastapi.staticfiles import StaticFiles
-from starlette.exceptions import HTTPException as StarletteHTTPException
-
-
+from contextlib import asynccontextmanager
 from typing import Annotated
-from sqlalchemy import select, func, text
+
+from fastapi import Depends, FastAPI, HTTPException, Request, status
+from fastapi.exception_handlers import (
+    http_exception_handler,
+    request_validation_exception_handler,
+)
+from fastapi.exceptions import RequestValidationError
+from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
 import models
+from config import settings
 from database import engine, get_db
-
-from contextlib import asynccontextmanager
-from fastapi.exception_handlers import http_exception_handler, request_validation_exception_handler
-
 from routers import posts, users
 
-from config import settings
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     yield
     # Shutdown
     await engine.dispose()
+
 
 app = FastAPI(lifespan=lifespan)
 
@@ -38,9 +40,8 @@ app.include_router(posts.router, prefix="/api/posts", tags=["posts"])
 ## Security Headers Middleware
 @app.middleware("http")
 async def add_security_headers(request: Request, call_next):
-    # lets the request through to the intended location 
+    # lets the request through to the intended location
     response = await call_next(request)
-
 
     # adding headers to the response before sending it back to the client
     response.headers["X-Frame-Options"] = "SAMEORIGIN"
@@ -51,12 +52,13 @@ async def add_security_headers(request: Request, call_next):
         response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
 
     if request.url.hostname not in ("localhost", "127.0.0.1"):
-        response.headers["Strict-Transport-Security"] = ( # tells browsers to use https when visiting the site // skips this for "localhost" and "127.0.0.1"
+        response.headers[
+            "Strict-Transport-Security"
+        ] = (  # tells browsers to use https when visiting the site // skips this for "localhost" and "127.0.0.1"
             "max-age=63072000; includeSubDomains"
         )
 
-    return response # returns response with all added headers
-
+    return response  # returns response with all added headers
 
 
 # hosting platform uses this endpoint to check the app is alive and ready to handle real user traffic
@@ -67,7 +69,7 @@ async def health_check(db: Annotated[AsyncSession, Depends(get_db)]):
     except Exception as exc:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Database unavailable"
+            detail="Database unavailable",
         ) from exc
     return {"status": "healthy"}
 
@@ -101,7 +103,9 @@ async def home(request: Request, db: Annotated[AsyncSession, Depends(get_db)]):
 
 
 @app.get("/posts/{post_id}", include_in_schema=False)
-async def post_page(request: Request, post_id: int, db: Annotated[AsyncSession, Depends(get_db)]):
+async def post_page(
+    request: Request, post_id: int, db: Annotated[AsyncSession, Depends(get_db)]
+):
     result = await db.execute(
         select(models.Post)
         .options(selectinload(models.Post.author))
@@ -141,11 +145,11 @@ async def user_posts_page(
     total = count_result.scalar() or 0
 
     result = await db.execute(
-            select(models.Post)
-            .options(selectinload(models.Post.author))
-            .where(models.Post.user_id == user_id)
-            .order_by(models.Post.date_posted.desc())
-            .limit(settings.posts_per_page)
+        select(models.Post)
+        .options(selectinload(models.Post.author))
+        .where(models.Post.user_id == user_id)
+        .order_by(models.Post.date_posted.desc())
+        .limit(settings.posts_per_page)
     )
     posts = result.scalars().all()
 
@@ -155,15 +159,13 @@ async def user_posts_page(
         request,
         "user_posts.html",
         {
-            "posts": posts, 
-            "user": user, 
+            "posts": posts,
+            "user": user,
             "title": f"{user.username}'s Posts",
             "limit": settings.posts_per_page,
-            "has_more": has_more
-        }
+            "has_more": has_more,
+        },
     )
-
-
 
 
 @app.get("/login", include_in_schema=False)
@@ -209,25 +211,26 @@ async def reset_password_page(request: Request):
         "reset_password.html",
         {"title": "Reset Password"},
     )
-    response.headers["Referrer-Policy"] = "no-referrer" # Security: prevents the reset token in the reset password URL being sent to the new site by not including the URL the user came from
+    response.headers["Referrer-Policy"] = (
+        "no-referrer"  # Security: prevents the reset token in the reset password URL being sent to the new site by not including the URL the user came from
+    )
     return response
 
 
-
-
 @app.exception_handler(StarletteHTTPException)
-async def general_http_exception_handler(request: Request, exception: StarletteHTTPException):
-
+async def general_http_exception_handler(
+    request: Request, exception: StarletteHTTPException
+):
 
     if request.url.path.startswith("/api"):
         return await http_exception_handler(request, exception)
-    
+
     message = (
-            exception.detail
-            if exception.detail
-            else "An error occurred. Please check your request and try again."
-        )
-    
+        exception.detail
+        if exception.detail
+        else "An error occurred. Please check your request and try again."
+    )
+
     return templates.TemplateResponse(
         request,
         "error.html",
@@ -239,8 +242,11 @@ async def general_http_exception_handler(request: Request, exception: StarletteH
         status_code=exception.status_code,
     )
 
+
 @app.exception_handler(RequestValidationError)
-async def validation_exception_handler(request: Request, exception: RequestValidationError):
+async def validation_exception_handler(
+    request: Request, exception: RequestValidationError
+):
     if request.url.path.startswith("/api"):
         return await request_validation_exception_handler(request, exception)
 
@@ -254,6 +260,3 @@ async def validation_exception_handler(request: Request, exception: RequestValid
         },
         status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
     )
-
-
-

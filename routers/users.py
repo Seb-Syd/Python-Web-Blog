@@ -1,29 +1,53 @@
+from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, status, Query, BackgroundTasks
-from sqlalchemy import select
+from botocore.exceptions import ClientError
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    HTTPException,
+    Query,
+    UploadFile,
+    status,
+)
+from fastapi.security import OAuth2PasswordRequestForm
+from PIL import UnidentifiedImageError
+from sqlalchemy import delete as sql_delete
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
+from starlette.concurrency import run_in_threadpool
 
 import models
-from database import get_db
-from schemas import PostResponse, UserCreate, UserUpdate, UserPublic, UserPrivate, Token, PaginatedPostsResponse, ChangePasswordRequest, ForgotPasswordRequest, ResetPasswordRequest
-
-from datetime import timedelta, UTC, datetime
-from fastapi.security import OAuth2PasswordRequestForm
-from sqlalchemy import func, select
-from auth import create_access_token, hash_password, verify_password, CurrentUser, generate_reset_token, hash_reset_token
+from auth import (
+    CurrentUser,
+    create_access_token,
+    generate_reset_token,
+    hash_password,
+    hash_reset_token,
+    verify_password,
+)
 from config import settings
-
-from fastapi import UploadFile
-from PIL import UnidentifiedImageError
-from starlette.concurrency import run_in_threadpool
-from image_utils import delete_profile_image, process_profile_image, upload_profile_image
-
-from sqlalchemy import delete as sql_delete
+from database import get_db
 from email_utils import send_password_reset_email
-
-from botocore.exceptions import ClientError
+from image_utils import (
+    delete_profile_image,
+    process_profile_image,
+    upload_profile_image,
+)
+from schemas import (
+    ChangePasswordRequest,
+    ForgotPasswordRequest,
+    PaginatedPostsResponse,
+    PostResponse,
+    ResetPasswordRequest,
+    Token,
+    UserCreate,
+    UserPrivate,
+    UserPublic,
+    UserUpdate,
+)
 
 router = APIRouter()
 
@@ -35,7 +59,9 @@ router = APIRouter()
 )
 async def create_user(user: UserCreate, db: Annotated[AsyncSession, Depends(get_db)]):
     result = await db.execute(
-        select(models.User).where(func.lower(models.User.username) == user.username.lower()),
+        select(models.User).where(
+            func.lower(models.User.username) == user.username.lower()
+        ),
     )
     existing_user = result.scalars().first()
     if existing_user:
@@ -57,13 +83,12 @@ async def create_user(user: UserCreate, db: Annotated[AsyncSession, Depends(get_
     new_user = models.User(
         username=user.username,
         email=user.email.lower(),
-        password_hash=hash_password(user.password)
+        password_hash=hash_password(user.password),
     )
     db.add(new_user)
     await db.commit()
     await db.refresh(new_user)
     return new_user
-
 
 
 @router.post("/token", response_model=Token)
@@ -98,13 +123,14 @@ async def login_for_access_token(
     return Token(access_token=access_token, token_type="bearer")
 
 
-
 @router.get("/me", response_model=UserPrivate)
 async def get_current_user(current_user: CurrentUser):
     return current_user
 
 
-@router.post("/forgot-password", status_code=status.HTTP_202_ACCEPTED) # 202: confirms that the request has been accepted and will be processed
+@router.post(
+    "/forgot-password", status_code=status.HTTP_202_ACCEPTED
+)  # 202: confirms that the request has been accepted and will be processed
 async def forgot_password(
     request_data: ForgotPasswordRequest,
     background_tasks: BackgroundTasks,
@@ -118,7 +144,7 @@ async def forgot_password(
     user = result.scalars().first()
 
     if user:
-        await db.execute( # deletes old reset tokens
+        await db.execute(  # deletes old reset tokens
             sql_delete(models.PasswordResetToken).where(
                 models.PasswordResetToken.user_id == user.id,
             ),
@@ -139,31 +165,34 @@ async def forgot_password(
         await db.commit()
 
         background_tasks.add_task(
-            send_password_reset_email, # adds this task with the following arguments
+            send_password_reset_email,  # adds this task with the following arguments
             to_email=user.email,
             username=user.username,
-            token=token, # unhashed token
+            token=token,  # unhashed token
         )
 
     return {
-        "message": "If an account exists with this email, you will receive password reset instructions." # sent together with 202 response(no extra information given)
+        "message": "If an account exists with this email, you will receive password reset instructions."  # sent together with 202 response(no extra information given)
     }
 
 
-
-@router.post("/reset-password", status_code=status.HTTP_200_OK) # 200: confirms that reset actually worked rather than reset was acknowledged/processed
+@router.post(
+    "/reset-password", status_code=status.HTTP_200_OK
+)  # 200: confirms that reset actually worked rather than reset was acknowledged/processed
 async def reset_password(
     request_data: ResetPasswordRequest,
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
-    token_hash = hash_reset_token(request_data.token) 
+    token_hash = hash_reset_token(request_data.token)
 
-    result = await db.execute( # compares the two hashed tokens to see if they are the same
-        select(models.PasswordResetToken).where(
-            models.PasswordResetToken.token_hash == token_hash,
-        ),
+    token_result = (
+        await db.execute(  # compares the two hashed tokens to see if they are the same
+            select(models.PasswordResetToken).where(
+                models.PasswordResetToken.token_hash == token_hash,
+            ),
+        )
     )
-    reset_token = result.scalars().first()
+    reset_token = token_result.scalars().first()
 
     if not reset_token:
         raise HTTPException(
@@ -171,18 +200,22 @@ async def reset_password(
             detail="Invalid or expired reset token",
         )
 
-    if reset_token.expires_at < datetime.now(UTC): # checks if token is expired // .replace(tzinfo=UTC): re-applies time zone information to date time - sqlite strips it out
-        await db.delete(reset_token)               # this work-around is no longer required with postgresql 
+    if (
+        reset_token.expires_at < datetime.now(UTC)
+    ):  # checks if token is expired // .replace(tzinfo=UTC): re-applies time zone information to date time - sqlite strips it out
+        await db.delete(
+            reset_token
+        )  # this work-around is no longer required with postgresql
         await db.commit()
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Invalid or expired reset token",
         )
 
-    result = await db.execute( # checks to see if a corresponding user(userid) exists
+    user_result = await db.execute(  # checks to see if a corresponding user(userid) exists
         select(models.User).where(models.User.id == reset_token.user_id),
     )
-    user = result.scalars().first()
+    user = user_result.scalars().first()
 
     if not user:
         raise HTTPException(
@@ -190,9 +223,11 @@ async def reset_password(
             detail="Invalid or expired reset token",
         )
 
-    user.password_hash = hash_password(request_data.new_password) # assigns the new hashed password
+    user.password_hash = hash_password(
+        request_data.new_password
+    )  # assigns the new hashed password
 
-    await db.execute( # deletes all reset tokens - invalidates them
+    await db.execute(  # deletes all reset tokens - invalidates them
         sql_delete(models.PasswordResetToken).where(
             models.PasswordResetToken.user_id == user.id,
         ),
@@ -204,21 +239,27 @@ async def reset_password(
     }
 
 
-@router.patch("/me/password", status_code=status.HTTP_200_OK) # using /me means no seperate authorization check is required - already authenticated/authorized
+@router.patch(
+    "/me/password", status_code=status.HTTP_200_OK
+)  # using /me means no seperate authorization check is required - already authenticated/authorized
 async def change_password(
     password_data: ChangePasswordRequest,
     current_user: CurrentUser,
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
-    if not verify_password(password_data.current_password, current_user.password_hash): # verifies current password
+    if not verify_password(
+        password_data.current_password, current_user.password_hash
+    ):  # verifies current password
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Current password is incorrect",
         )
 
-    current_user.password_hash = hash_password(password_data.new_password) # updates password hash
+    current_user.password_hash = hash_password(
+        password_data.new_password
+    )  # updates password hash
 
-    await db.execute( # deletes any outstanding reset tokens for this user
+    await db.execute(  # deletes any outstanding reset tokens for this user
         sql_delete(models.PasswordResetToken).where(
             models.PasswordResetToken.user_id == current_user.id,
         ),
@@ -226,8 +267,6 @@ async def change_password(
 
     await db.commit()
     return {"message": "Password changed successfully"}
-
-
 
 
 @router.get("/{user_id}", response_model=UserPublic)
@@ -239,13 +278,12 @@ async def get_user(user_id: int, db: Annotated[AsyncSession, Depends(get_db)]):
     raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
 
 
-
 @router.get("/{user_id}/posts", response_model=PaginatedPostsResponse)
 async def get_user_posts(
     user_id: int,
     db: Annotated[AsyncSession, Depends(get_db)],
     skip: Annotated[int, Query(ge=0)] = 0,
-    limit: Annotated[int, Query(ge=1, le=100)] = settings.posts_per_page
+    limit: Annotated[int, Query(ge=1, le=100)] = settings.posts_per_page,
 ):
     result = await db.execute(select(models.User).where(models.User.id == user_id))
     user = result.scalars().first()
@@ -261,7 +299,7 @@ async def get_user_posts(
         .where(models.Post.user_id == user_id)
     )
     total = count_result.scalar() or 0
-    
+
     result = await db.execute(
         select(models.Post)
         .options(selectinload(models.Post.author))
@@ -275,11 +313,11 @@ async def get_user_posts(
     has_more = skip + len(posts) < total
 
     return PaginatedPostsResponse(
-        posts = [PostResponse.model_validate(post) for post in posts],
-        total = total,
-        skip = skip,
-        limit = limit,
-        has_more = has_more
+        posts=[PostResponse.model_validate(post) for post in posts],
+        total=total,
+        skip=skip,
+        limit=limit,
+        has_more=has_more,
     )
 
 
@@ -290,14 +328,13 @@ async def update_user(
     current_user: CurrentUser,
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
-    
+
     if user_id != current_user.id:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Not authorised to update this user",
         )
 
-    
     result = await db.execute(select(models.User).where(models.User.id == user_id))
     user = result.scalars().first()
     if not user:
@@ -305,9 +342,14 @@ async def update_user(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="User not found",
         )
-    if user_update.username is not None and user_update.username.lower() != user.username.lower():
+    if (
+        user_update.username is not None
+        and user_update.username.lower() != user.username.lower()
+    ):
         result = await db.execute(
-            select(models.User).where(func.lower(models.User.username) == user_update.username.lower()),
+            select(models.User).where(
+                func.lower(models.User.username) == user_update.username.lower()
+            ),
         )
         existing_user = result.scalars().first()
         if existing_user:
@@ -315,9 +357,14 @@ async def update_user(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Username already exists",
             )
-    if user_update.email is not None and user_update.email.lower() != user.email.lower():
+    if (
+        user_update.email is not None
+        and user_update.email.lower() != user.email.lower()
+    ):
         result = await db.execute(
-            select(models.User).where(func.lower(models.User.email) == user_update.email.lower()),
+            select(models.User).where(
+                func.lower(models.User.email) == user_update.email.lower()
+            ),
         )
         existing_email = result.scalars().first()
         if existing_email:
@@ -331,24 +378,24 @@ async def update_user(
     if user_update.email is not None:
         user.email = user_update.email.lower()
 
-
     await db.commit()
     await db.refresh(user)
     return user
 
 
-    
-
 @router.delete("/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_user(user_id: int, current_user: CurrentUser, db: Annotated[AsyncSession, Depends(get_db)]):
-    
+async def delete_user(
+    user_id: int,
+    current_user: CurrentUser,
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+
     if user_id != current_user.id:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Not authorised to update this post",
         )
-    
-    
+
     result = await db.execute(select(models.User).where(models.User.id == user_id))
     user = result.scalars().first()
     if not user:
@@ -363,11 +410,10 @@ async def delete_user(user_id: int, current_user: CurrentUser, db: Annotated[Asy
     await db.commit()
 
     if old_filename:
-        await delete_profile_image(old_filename) # method now async
+        await delete_profile_image(old_filename)  # method now async
 
 
-
-# file uploads require multi part form data rather than JSON(used in the other patch route) 
+# file uploads require multi part form data rather than JSON(used in the other patch route)
 @router.patch("/{user_id}/picture", response_model=UserPrivate)
 async def upload_profile_picture(
     user_id: int,
@@ -390,7 +436,9 @@ async def upload_profile_picture(
         )
 
     try:
-        processed_bytes, new_filename = await run_in_threadpool(process_profile_image, content) # function is async but this runs the image processing in a threadpool since it is CPU bound work and would block event loop 
+        processed_bytes, new_filename = await run_in_threadpool(
+            process_profile_image, content
+        )  # function is async but this runs the image processing in a threadpool since it is CPU bound work and would block event loop
     except UnidentifiedImageError as err:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -413,7 +461,9 @@ async def upload_profile_picture(
     await db.refresh(current_user)
 
     if old_filename:
-        await delete_profile_image(old_filename) # only deletes old filename after the new one has been successfully committed // method is now async
+        await delete_profile_image(
+            old_filename
+        )  # only deletes old filename after the new one has been successfully committed // method is now async
 
     return current_user
 
@@ -442,6 +492,6 @@ async def delete_user_picture(
     await db.commit()
     await db.refresh(current_user)
 
-    await delete_profile_image(old_filename) # method now async
+    await delete_profile_image(old_filename)  # method now async
 
     return current_user

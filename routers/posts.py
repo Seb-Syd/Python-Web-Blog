@@ -1,44 +1,49 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, status, Query
-from sqlalchemy import select, func
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 import models
-from database import get_db
-from schemas import PostCreate, PostResponse, PostUpdate, PaginatedPostsResponse
-
 from auth import CurrentUser
-
 from config import settings
+from database import get_db
+from schemas import PaginatedPostsResponse, PostCreate, PostResponse, PostUpdate
 
 router = APIRouter()
+
 
 ## get_posts
 @router.get("", response_model=PaginatedPostsResponse)
 async def get_posts(
     db: Annotated[AsyncSession, Depends(get_db)],
-    skip: Annotated[int, Query(ge=0)] = 0, # constraints: skip >= 0, default = 0
-    limit: Annotated[int, Query(ge=1, le=100)] = settings.posts_per_page # constraints: 1 <= limit <= 100, default = 10 
+    skip: Annotated[int, Query(ge=0)] = 0,  # constraints: skip >= 0, default = 0
+    limit: Annotated[
+        int, Query(ge=1, le=100)
+    ] = settings.posts_per_page,  # constraints: 1 <= limit <= 100, default = 10
 ):
 
-    count_result = await db.execute(select(func.count()).select_from(models.Post)) # finds the total number of posts
-    total = count_result.scalar() or 0 # sets total as zero if there are no posts 
-    
+    count_result = await db.execute(
+        select(func.count()).select_from(models.Post)
+    )  # finds the total number of posts
+    total = count_result.scalar() or 0  # sets total as zero if there are no posts
+
     result = await db.execute(
         select(models.Post)
         .options(selectinload(models.Post.author))
         .order_by(models.Post.date_posted.desc())
-        .offset(skip) # finds starting point by ignoring first 'skip' rows of posts
-        .limit(limit) # returns 'limit' amount of posts
+        .offset(skip)  # finds starting point by ignoring first 'skip' rows of posts
+        .limit(limit)  # returns 'limit' amount of posts
     )
     posts = result.scalars().all()
 
-    has_more = skip + len(posts) < total 
+    has_more = skip + len(posts) < total
 
     return PaginatedPostsResponse(
-        posts=[PostResponse.model_validate(post) for post in posts], # manual validation that FastAPI does automatically for PostResponse
+        posts=[
+            PostResponse.model_validate(post) for post in posts
+        ],  # manual validation that FastAPI does automatically for PostResponse
         total=total,
         skip=skip,
         limit=limit,
@@ -46,13 +51,16 @@ async def get_posts(
     )
 
 
-
 @router.post(
     "",
     response_model=PostResponse,
     status_code=status.HTTP_201_CREATED,
 )
-async def create_post(post: PostCreate, current_user: CurrentUser, db: Annotated[AsyncSession, Depends(get_db)]):
+async def create_post(
+    post: PostCreate,
+    current_user: CurrentUser,
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
 
     new_post = models.Post(
         title=post.title,
@@ -63,7 +71,6 @@ async def create_post(post: PostCreate, current_user: CurrentUser, db: Annotated
     await db.commit()
     await db.refresh(new_post, attribute_names=["author"])
     return new_post
-
 
 
 @router.get("/{post_id}", response_model=PostResponse)
@@ -138,10 +145,12 @@ async def update_post_partial(
     return post
 
 
-
-
 @router.delete("/{post_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_post(post_id: int, current_user: CurrentUser, db: Annotated[AsyncSession, Depends(get_db)]):
+async def delete_post(
+    post_id: int,
+    current_user: CurrentUser,
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
     result = await db.execute(select(models.Post).where(models.Post.id == post_id))
     post = result.scalars().first()
     if not post:

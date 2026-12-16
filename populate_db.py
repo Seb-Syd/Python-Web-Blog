@@ -6,10 +6,10 @@ import httpx
 from sqlalchemy import delete, select, update
 
 import models
+from config import settings
 from database import AsyncSessionLocal, engine
 from image_utils import _get_s3_client
 from main import app
-from config import settings
 
 POPULATE_IMAGES_DIR = Path("populate_images")
 
@@ -241,7 +241,6 @@ async def clear_existing_data() -> None:
             Delete={"Objects": [{"Key": f"profile_pics/{f}"} for f in filenames]},
         )
         print(f"Deleted {len(filenames)} images from S3")
-    
 
     # Clear database tables (order respects foreign keys)
     async with AsyncSessionLocal() as db:

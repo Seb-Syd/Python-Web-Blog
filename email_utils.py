@@ -7,6 +7,7 @@ from config import settings
 
 templates = Jinja2Templates(directory="templates")
 
+
 async def send_email(
     to_email: str,
     subject: str,
@@ -18,7 +19,9 @@ async def send_email(
     message["To"] = to_email
     message["Subject"] = subject
 
-    message.set_content(plain_text) # fallback incase email client doesn't render HTML content
+    message.set_content(
+        plain_text
+    )  # fallback incase email client doesn't render HTML content
 
     if html_content:
         message.add_alternative(html_content, subtype="html")
@@ -30,7 +33,7 @@ async def send_email(
         username=settings.mail_username if settings.mail_username else None,
         password=settings.mail_password.get_secret_value() or None,
         start_tls=settings.mail_use_tls,
-        )
+    )
 
 
 async def send_password_reset_email(to_email: str, username: str, token: str) -> None:

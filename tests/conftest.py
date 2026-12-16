@@ -21,25 +21,31 @@ os.environ["AWS_SECRET_ACCESS_KEY"] = "testing"
 os.environ["AWS_DEFAULT_REGION"] = "eu-north-1"
 
 ## App Imports
+import asyncio
+import sys
+
 import boto3
 import pytest
 from httpx import ASGITransport, AsyncClient
-from moto import mock_aws # intercepts aws calls and redirects to in-memory mock
+from moto import mock_aws  # intercepts aws calls and redirects to in-memory mock
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
 from database import Base, get_db
 from main import app
 
-import asyncio
-import sys 
+pytest_plugins = ["anyio"]  # allows async test functions (pytest anyio decorator)
 
-pytest_plugins = ["anyio"] # allows async test functions (pytest anyio decorator)
 
-@pytest.fixture(scope="session") # turns functions into a fixture // scope = "session" - fixture runs once for entire test session rather than once per test
+@pytest.fixture(
+    scope="session"
+)  # turns functions into a fixture // scope = "session" - fixture runs once for entire test session rather than once per test
 def anyio_backend():
     if sys.platform == "win32":
-        return ("asyncio", {"loop_factory": asyncio.SelectorEventLoop}) # on windows pythons default event loop is ProactorEventLoop - psycopg's async driver doesn't support it so need to use SelectorEventLoop 
+        return (
+            "asyncio",
+            {"loop_factory": asyncio.SelectorEventLoop},
+        )  # on windows pythons default event loop is ProactorEventLoop - psycopg's async driver doesn't support it so need to use SelectorEventLoop
     return "asyncio"
 
 
@@ -68,7 +74,7 @@ async def setup_database(test_engine):
 
 
 ## DB Session (Transactional Rollback)
-@pytest.fixture # runs for each test
+@pytest.fixture  # runs for each test
 async def db_session(
     test_engine,
     setup_database,
@@ -104,7 +110,6 @@ def mocked_aws():
         yield s3
 
 
-
 ## Client Fixture
 @pytest.fixture
 async def client(
@@ -115,8 +120,9 @@ async def client(
     async def override_get_db():
         yield db_session
 
-    app.dependency_overrides[get_db] = override_get_db # injects the test database into the database dependency
-
+    app.dependency_overrides[get_db] = (
+        override_get_db  # injects the test database into the database dependency
+    )
 
     async with AsyncClient(
         transport=ASGITransport(app=app),
@@ -125,7 +131,6 @@ async def client(
         yield ac
 
     app.dependency_overrides.clear()
-
 
 
 ## Auth Helpers
@@ -154,7 +159,7 @@ async def login_user(
 ) -> str:
     response = await client.post(
         "/api/users/token",
-        data={ # login uses form data not json
+        data={  # login uses form data not json
             "username": email,
             "password": password,
         },
@@ -165,4 +170,3 @@ async def login_user(
 
 def auth_header(token: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
-

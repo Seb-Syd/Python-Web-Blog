@@ -1,35 +1,44 @@
-from datetime import UTC, datetime, timedelta
-import jwt
-from fastapi.security import OAuth2PasswordBearer
-from pwdlib import PasswordHash
-from config import settings
-from typing import Annotated
-from fastapi import Depends, HTTPException, status
-from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
-import models
-from database import get_db
 import hashlib
 import secrets
+from datetime import UTC, datetime, timedelta
+from typing import Annotated
+
+import jwt
+from fastapi import Depends, HTTPException, status
+from fastapi.security import OAuth2PasswordBearer
+from pwdlib import PasswordHash
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+import models
+from config import settings
+from database import get_db
+
+password_hash = (
+    PasswordHash.recommended()
+)  # creates a password hasher using argon2 using reccomended settings
+
+oauth2_scheme = OAuth2PasswordBearer(
+    tokenUrl="api/users/token"
+)  # extracts token from authorisation header
 
 
-password_hash = PasswordHash.recommended() # creates a password hasher using argon2 using reccomended settings
-
-oauth2_scheme = OAuth2PasswordBearer(tokenUrl="api/users/token") # extracts token from authorisation header
-
-def hash_password(password:str) -> str:
+def hash_password(password: str) -> str:
     return password_hash.hash(password)
 
 
-def verify_password(plain_password:str, hashed_password:str) -> bool:
+def verify_password(plain_password: str, hashed_password: str) -> bool:
     return password_hash.verify(plain_password, hashed_password)
 
 
 def generate_reset_token() -> str:
     return secrets.token_urlsafe(32)
 
+
 def hash_reset_token(token: str) -> str:
-    return hashlib.sha256(token.encode()).hexdigest() # doesn't need a slow hashing algorithm that the users password needs - can't bruteforce the token
+    return hashlib.sha256(
+        token.encode()
+    ).hexdigest()  # doesn't need a slow hashing algorithm that the users password needs - can't bruteforce the token
 
 
 def create_access_token(data: dict, expires_delta: timedelta | None = None) -> str:
@@ -65,7 +74,10 @@ def verify_access_token(token: str) -> str | None:
         return payload.get("sub")
 
 
-async def get_current_user(token: Annotated[str, Depends(oauth2_scheme)], db: Annotated[AsyncSession, Depends(get_db)]) -> models.User:
+async def get_current_user(
+    token: Annotated[str, Depends(oauth2_scheme)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> models.User:
     user_id = verify_access_token(token)
     if user_id is None:
         raise HTTPException(
@@ -76,7 +88,7 @@ async def get_current_user(token: Annotated[str, Depends(oauth2_scheme)], db: An
 
     try:
         user_id_int = int(user_id)
-    except (TypeError, ValueError):
+    except TypeError, ValueError:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid or expired token",
@@ -93,7 +105,7 @@ async def get_current_user(token: Annotated[str, Depends(oauth2_scheme)], db: An
             detail="User not found",
             headers={"WWW-Authenticate": "Bearer"},
         )
-    return user    
+    return user
 
 
 CurrentUser = Annotated[models.User, Depends(get_current_user)]

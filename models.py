@@ -1,13 +1,12 @@
-from __future__ import annotations # for python versions pre 3.14
+from __future__ import annotations  # for python versions pre 3.14
 
 from datetime import UTC, datetime
 
 from sqlalchemy import DateTime, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from database import Base
-
 from config import settings
+from database import Base
 
 
 class User(Base):
@@ -22,11 +21,9 @@ class User(Base):
         nullable=True,
         default=None,
     )
-    
 
     posts: Mapped[list[Post]] = relationship(
-        back_populates="author", 
-        cascade="all, delete-orphan"
+        back_populates="author", cascade="all, delete-orphan"
     )
 
     reset_tokens: Mapped[list[PasswordResetToken]] = relationship(
@@ -37,7 +34,7 @@ class User(Base):
     @property
     def image_path(self) -> str:
         if self.image_file:
-            return f"https://{settings.s3_bucket_name}.s3.{settings.s3_region}.amazonaws.com/profile_pics/{self.image_file}" # full s3 URL
+            return f"https://{settings.s3_bucket_name}.s3.{settings.s3_region}.amazonaws.com/profile_pics/{self.image_file}"  # full s3 URL
         return "/static/profile_pics/default.jpg"
 
 
@@ -56,7 +53,9 @@ class Post(Base):
         DateTime(timezone=True),
         default=lambda: datetime.now(UTC),
     )
-    likes: Mapped[int] = mapped_column(Integer, default=0, server_default="0") # without a server_default value the database would try to set null for existing rows - would fail since this column does not allow null values
+    likes: Mapped[int] = mapped_column(
+        Integer, default=0, server_default="0"
+    )  # without a server_default value the database would try to set null for existing rows - would fail since this column does not allow null values
 
     author: Mapped[User] = relationship(back_populates="posts")
 
@@ -76,4 +75,4 @@ class PasswordResetToken(Base):
         default=lambda: datetime.now(UTC),
     )
 
-    user: Mapped[User] = relationship(back_populates="reset_tokens") 
+    user: Mapped[User] = relationship(back_populates="reset_tokens")
