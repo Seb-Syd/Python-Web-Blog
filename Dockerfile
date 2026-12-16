@@ -27,6 +27,9 @@ RUN uv sync --locked --no-dev
 # PRODUCTION STAGE
 FROM python:3.14.4-slim-bookworm
 
+# Patch OS-level security vulnerabilities
+RUN apt-get update && apt-get upgrade -y && rm -rf /var/lib/apt/lists/*
+
 WORKDIR /app
 
 # Run as non-root user for security
