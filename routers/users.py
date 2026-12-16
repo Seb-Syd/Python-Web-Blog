@@ -212,8 +212,10 @@ async def reset_password(
             detail="Invalid or expired reset token",
         )
 
-    user_result = await db.execute(  # checks to see if a corresponding user(userid) exists
-        select(models.User).where(models.User.id == reset_token.user_id),
+    user_result = (
+        await db.execute(  # checks to see if a corresponding user(userid) exists
+            select(models.User).where(models.User.id == reset_token.user_id),
+        )
     )
     user = user_result.scalars().first()
 
