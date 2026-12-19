@@ -9,7 +9,7 @@ import models
 from auth import CurrentUser
 from config import settings
 from database import get_db
-from schemas import PaginatedPostsResponse, PostCreate, PostResponse, PostUpdate
+from schemas import PaginatedPostsResponse, PostCreate, PostResponse, PostUpdate, LikeResponse
 
 router = APIRouter()
 
@@ -167,3 +167,41 @@ async def delete_post(
 
     await db.delete(post)
     await db.commit()
+
+@router.post("/{post_id}/like", response_model=LikeResponse)
+async def like_post(
+    post_id: int,
+    current_user: CurrentUser,
+    db: Annotated[AsyncSession, Depends(get_db)]
+):
+    post_result = await db.execute(select(models.Post).where(models.Post.id == post_id))
+    post = post_result.scalars().first()
+    if not post:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Post not found",
+        )
+
+    search_result = await db.execute(
+        select(models.PostLike).where(
+            models.PostLike.user_id == current_user.id, 
+            models.PostLike.post_id == post_id,
+        )
+    )
+    like = search_result.scalars().first()
+
+    if like:
+        await db.delete(like)
+        post.likes = max(0, post.likes - 1)
+        liked = False
+    else:
+        db.add(models.PostLike(user_id=current_user.id, post_id=post_id))
+        post.likes += 1
+        liked = True
+
+    await db.commit()
+    return LikeResponse(
+    post_id=post_id,
+    likes=post.likes,
+    liked=liked
+    )

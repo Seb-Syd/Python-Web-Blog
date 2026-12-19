@@ -56,6 +56,7 @@ class PostResponse(PostBase):
     user_id: int
     date_posted: datetime
     author: UserPublic
+    likes: int = 0
 
 
 class PaginatedPostsResponse(BaseModel):
@@ -78,3 +79,9 @@ class ResetPasswordRequest(BaseModel):
 class ChangePasswordRequest(BaseModel):
     current_password: str
     new_password: str = Field(min_length=8)
+
+
+class LikeResponse(BaseModel):
+    post_id: int
+    likes: int
+    liked: bool

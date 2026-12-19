@@ -23,12 +23,18 @@ class User(Base):
     )
 
     posts: Mapped[list[Post]] = relationship(
-        back_populates="author", cascade="all, delete-orphan"
+        back_populates="author", 
+        cascade="all, delete-orphan"
     )
 
     reset_tokens: Mapped[list[PasswordResetToken]] = relationship(
         back_populates="user",
         cascade="all, delete-orphan",
+    )
+
+    likes: Mapped[list[PostLike]] = relationship(
+        back_populates="user", 
+        cascade="all, delete-orphan"
     )
 
     @property
@@ -57,7 +63,23 @@ class Post(Base):
         Integer, default=0, server_default="0"
     )  # without a server_default value the database would try to set null for existing rows - would fail since this column does not allow null values
 
+    post_likes: Mapped[list[PostLike]] = relationship(
+            back_populates="post", 
+            cascade="all, delete-orphan"
+        )
+
     author: Mapped[User] = relationship(back_populates="posts")
+
+class PostLike(Base):
+    __tablename__ = "post_likes"
+
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    post_id: Mapped[int] = mapped_column(ForeignKey("posts.id", ondelete="CASCADE"), primary_key=True)
+
+    user: Mapped[User] = relationship(back_populates="likes")
+    post: Mapped[Post] = relationship(back_populates="post_likes")
+
+
 
 
 class PasswordResetToken(Base):
