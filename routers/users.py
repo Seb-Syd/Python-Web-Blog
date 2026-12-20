@@ -130,8 +130,7 @@ async def get_current_user(current_user: CurrentUser):
 
 @router.get("/me/likes", response_model=list[int])
 async def get_current_user_likes(
-    current_user: CurrentUser,
-    db: Annotated[AsyncSession, Depends(get_db)]
+    current_user: CurrentUser, db: Annotated[AsyncSession, Depends(get_db)]
 ):
     result = await db.execute(
         select(models.PostLike.post_id).where(

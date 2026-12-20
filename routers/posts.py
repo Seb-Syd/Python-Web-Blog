@@ -9,7 +9,13 @@ import models
 from auth import CurrentUser
 from config import settings
 from database import get_db
-from schemas import PaginatedPostsResponse, PostCreate, PostResponse, PostUpdate, LikeResponse
+from schemas import (
+    LikeResponse,
+    PaginatedPostsResponse,
+    PostCreate,
+    PostResponse,
+    PostUpdate,
+)
 
 router = APIRouter()
 
@@ -168,11 +174,12 @@ async def delete_post(
     await db.delete(post)
     await db.commit()
 
+
 @router.post("/{post_id}/like", response_model=LikeResponse)
 async def like_post(
     post_id: int,
     current_user: CurrentUser,
-    db: Annotated[AsyncSession, Depends(get_db)]
+    db: Annotated[AsyncSession, Depends(get_db)],
 ):
     post_result = await db.execute(select(models.Post).where(models.Post.id == post_id))
     post = post_result.scalars().first()
@@ -184,7 +191,7 @@ async def like_post(
 
     search_result = await db.execute(
         select(models.PostLike).where(
-            models.PostLike.user_id == current_user.id, 
+            models.PostLike.user_id == current_user.id,
             models.PostLike.post_id == post_id,
         )
     )
@@ -200,8 +207,4 @@ async def like_post(
         liked = True
 
     await db.commit()
-    return LikeResponse(
-    post_id=post_id,
-    likes=post.likes,
-    liked=liked
-    )
+    return LikeResponse(post_id=post_id, likes=post.likes, liked=liked)
