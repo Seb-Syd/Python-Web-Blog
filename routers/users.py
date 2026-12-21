@@ -128,6 +128,21 @@ async def get_current_user(current_user: CurrentUser):
     return current_user
 
 
+@router.get("/me/likes", response_model=list[int])
+async def get_current_user_likes(
+    current_user: CurrentUser, db: Annotated[AsyncSession, Depends(get_db)]
+):
+    result = await db.execute(
+        select(models.PostLike.post_id).where(
+            models.PostLike.user_id == current_user.id
+        )
+    )
+
+    post_ids = result.scalars().all()
+
+    return list(post_ids)
+
+
 @router.post(
     "/forgot-password", status_code=status.HTTP_202_ACCEPTED
 )  # 202: confirms that the request has been accepted and will be processed

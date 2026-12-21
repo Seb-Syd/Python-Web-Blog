@@ -22,6 +22,13 @@
                  href="{{ url_for('post_page', post_id=post.id) }}">{{ post.title }}</a>
             </h2>
             <p class="article-content">{{ post.content }}</p>
+            <div class="mt-2">
+              <button type="button"
+                      class="btn btn-sm btn-outline-danger like-btn"
+                      data-post-id="{{ post.id }}">
+                ❤️ <span class="like-count">{{ post.likes }}</span>
+              </button>
+            </div>
           </div>
         </div>
       </article>
@@ -40,6 +47,7 @@
 {% block scripts %}
   <script type="module">
   import { escapeHtml, formatDate } from '/static/js/utils.js';
+  import { initLikes, syncLikeButtons } from '/static/js/likes.js';
 
   const userId = {{ user.id }};
   let currentOffset = {{ limit }};
@@ -63,6 +71,13 @@
               <a class="article-title" href="/posts/${post.id}">${escapeHtml(post.title)}</a>
             </h2>
             <p class="article-content">${escapeHtml(post.content)}</p>
+            <div class="mt-2">
+              <button type="button"
+                      class="btn btn-sm btn-outline-danger like-btn"
+                      data-post-id="${post.id}">
+                ❤️ <span class="like-count">${post.likes}</span>
+              </button>
+            </div>
           </div>
         </div>
       </article>
@@ -88,6 +103,9 @@
         postsContainer.insertAdjacentHTML('beforeend', createPostHTML(post));
       }
 
+      syncLikeButtons();
+
+
       currentOffset += data.posts.length;
       hasMore = data.has_more;
 
@@ -110,5 +128,8 @@
   if (loadMoreBtn) {
     loadMoreBtn.addEventListener('click', loadMorePosts);
   }
+
+  initLikes();
+
   </script>
 {% endblock scripts %}
